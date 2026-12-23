@@ -26,6 +26,30 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             encode({'text': 'a' * MAX_FRAME})
 
+    def test_exact_frame_limit_is_accepted(self):
+        # JSON overhead is counted in bytes; the trailing newline is separate.
+        overhead = len(encode({'text': ''})) - 1
+        message = {'text': 'a' * (MAX_FRAME - overhead)}
+        frame = encode(message)
+        self.assertEqual(len(frame), MAX_FRAME + 1)
+        self.assertEqual(decode(frame), message)
+
+    def test_multibyte_text_counts_towards_frame_limit(self):
+        overhead = len(encode({'text': ''})) - 1
+        text = 'é' * ((MAX_FRAME - overhead) // 2)
+        self.assertEqual(decode(encode({'text': text})), {'text': text})
+        with self.assertRaises(ProtocolError):
+            encode({'text': text + 'é'})
+
+    def test_reject_nonfinite_outgoing_numbers(self):
+        for number in (float('nan'), float('inf'), -float('inf')):
+            with self.subTest(number=number), self.assertRaises(ProtocolError):
+                encode({'value': number})
+
+    def test_receive_rejects_truncated_frame_at_eof(self):
+        with self.assertRaises(ProtocolError):
+            receive(io.BytesIO(b'{"type":"chat"'))
+
     def test_strip_terminal_controls(self):
         self.assertEqual(safe('a\x1b[31m\nb'), 'a?[31m?b')
 
